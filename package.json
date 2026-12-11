@@ -1,0 +1,62 @@
+{
+  "name": "dsh-md-links",
+  "version": "0.1.0",
+  "description": "DeepSeekRuntime 插件：让右侧栏文档预览里的相对 Markdown 链接真正可点 —— 读文档源文拿到真实 href，`../other.md` 精确打开，不猜同名文件。",
+  "keywords": [
+    "deepseek",
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "dsh-bundle",
+    "dsh-client-plugin",
+    "markdown",
+    "links",
+    "document-preview",
+    "docs"
+  ],
+  "type": "module",
+  "main": "./index.js",
+  "license": "MIT",
+  "author": "dachengj",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jiangdacheng/dsh-md-links.git"
+  },
+  "bugs": {
+    "url": "https://github.com/jiangdacheng/dsh-md-links/issues"
+  },
+  "homepage": "https://github.com/jiangdacheng/dsh-md-links#readme",
+  "engines": {
+    "node": ">=20"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web"
+    },
+    "engines": {
+      "dsh": ">=0.2.2-rc.5"
+    }
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "README.md",
+    "README.en.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "test-pure.cjs"
+  ],
+  "scripts": {
+    "test": "node --check client.js && node --check index.js && node test-pure.cjs"
+  }
+}

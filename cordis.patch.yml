@@ -1,0 +1,9 @@
+# dsh-md-links bundle patch
+#
+# Manual mount: this package lives directly in the profile's node_modules and is
+# mounted by the profile patch layer. All behaviour is in client.js (browser
+# half); the host half is an empty carrier so the Loader can resolve the entry
+# and the plugin shows up in the Plugins list.
+- insert:
+    - id: md-links
+      name: 'dsh-md-links'
