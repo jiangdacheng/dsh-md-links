@@ -387,9 +387,29 @@ window.__ModuleLoader__.load({
       opener = makeOpener(ctx);
       const disposers = [];
 
-      /** 资源地址 → Map(label → href)，来自**当前文档的 md 源文**。 */
+      /** 资源地址 → Map(label → 工作区相对路径)，各自来自该文档的 md 源文。 */
       const linkMaps = new Map();
       const loading = new Map();
+      /**
+       * 跨文档合并表：label → { sessionId, target }。
+       * 侧边栏可以同时开多个文档标签，只在「当前 active 文档」里查映射会导致
+       * 切过去的那份才可点、其余全失效 —— 所以这里按会话合并所有已读到的映射。
+       */
+      const merged = new Map();
+      /** 同名 label 指向不同文件（或不同会话）时不合并：宁可不标记，也不猜错。 */
+      const conflicted = new Set();
+
+      function mergeInto(address) {
+        const map = linkMaps.get(address);
+        const parsed = parseAddress(address);
+        if (!map || !parsed) return;
+        const sessionId = parsed.sessionId || '';
+        for (const [label, target] of map) {
+          const prev = merged.get(label);
+          if (!prev) { merged.set(label, { sessionId: sessionId, target: target }); continue; }
+          if (prev.target !== target || prev.sessionId !== sessionId) conflicted.add(label);
+        }
+      }
 
       function currentDoc() {
         const nav = serviceOf(ctx, 'sidebarRight');
@@ -413,6 +433,7 @@ window.__ModuleLoader__.load({
             const parsedAddr = parseAddress(address) || {};
             const sessionId = parsedAddr.sessionId || '';
             const relPath = parsedAddr.relPath || '';
+            const baseDir = directoryOf(relPath);
             const absPath = guessAbsoluteDocPath(rec, parsedAddr);
             try {
               console.info(TAG + ' 文档 relPath=' + relPath
@@ -451,13 +472,17 @@ window.__ModuleLoader__.load({
               const label = m[1].replace(/`/g, '').trim();
               const href = m[2];
               if (!label || !href || isExternalHref(href)) continue;
-              if (!map.has(label)) map.set(label, href);
+              // 存「相对该文档解析后的工作区路径」，这样不同文档的映射才能合并成一张表
+              const target = resolveRelative(baseDir, href.replace(/^\.\//, ''));
+              if (!target) continue;
+              if (!map.has(label)) map.set(label, target);
             }
             try { console.info(TAG + ' 从 md 源文读到 ' + map.size + ' 条相对链接'); } catch (e) { /* 忽略 */ }
           } catch (err) {
             try { console.warn(TAG + ' 读取文档源文失败（fetch）：' + (err && err.message)); } catch (e) { /* 忽略 */ }
           }
           linkMaps.set(address, map);
+          mergeInto(address);
           loading.delete(address);
           return map;
         })();
@@ -465,13 +490,15 @@ window.__ModuleLoader__.load({
         return job;
       }
 
-      function markOne(el, map) {
+      function markOne(el) {
         const t = String(el.textContent || '').trim();
         if (!t || /\n/.test(t)) return;
-        if (!map || !map.get(t)) return;
+        if (conflicted.has(t)) return;
+        const hit = merged.get(t);
+        if (!hit) return;
         if (!el.hasAttribute('data-dsh-md-links')) {
           el.setAttribute('data-dsh-md-links', '1');
-          el.title = '点击打开 ' + map.get(t);
+          el.title = '点击打开 ' + hit.target;
         }
       }
 
@@ -481,18 +508,21 @@ window.__ModuleLoader__.load({
         if (el.closest('pre')) return;
         const raw = String(el.textContent || '').trim();
         if (!raw || /\n/.test(raw)) return;
+        // 1) 合并表命中：直接打开，与本页哪个标签是 active 无关
+        if (!conflicted.has(raw)) {
+          const hit = merged.get(raw);
+          if (hit) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!opener(hit.sessionId, hit.target)) toast('打开失败：' + hit.target);
+            return;
+          }
+        }
+        // 2) 有映射但不含该 token：它是纯 code mention —— 不做成可点
+        if (merged.size > 0) return;
+        // 3) 一条映射都没有（源文读不到）：退化为按文本精确解析
         const cur = currentDoc();
         if (!cur) return;
-        const map = linkMaps.get(cur.address);
-        // 源文里的真实链接：精确解析，不用猜
-        if (map && map.get(raw)) {
-          e.preventDefault();
-          e.stopPropagation();
-          openResolved(cur.parsed.sessionId, directoryOf(cur.parsed.relPath), map.get(raw));
-          return;
-        }
-        // 源文能读：没有对应链接就说明它是纯 code mention —— 不做成可点
-        if (map && map.size > 0) return;
         // 源文读不到：退化为「带目录的文本，按工作区相对/文件相对两种习惯试」
         if (raw.indexOf('/') < 0 || !MD_NAME_RE.test(raw)) return;
         const baseDir = directoryOf(cur.parsed.relPath);
@@ -534,12 +564,12 @@ window.__ModuleLoader__.load({
       let lastAddress = '';
       let scheduled = false;
       const markAll = () => {
-        const map = linkMaps.get(lastAddress);
-        if (!map || map.size === 0) return;
+        if (merged.size === 0) return;
         try {
+          // 遍历整页：同时开着的每个文档标签都会被标到
           for (const el of document.querySelectorAll('code')) {
             if (el.closest('pre')) continue;
-            markOne(el, map);
+            markOne(el);
           }
         } catch (err) { /* 忽略 */ }
       };
