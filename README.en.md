@@ -43,6 +43,13 @@ with the same name; without an `href` there is no reliable target, and opening t
 document is worse than opening nothing. Write it as a link (`` [`AGENTS.md`](../AGENTS.md) ``)
 to make it clickable.
 
+### Multiple tabs
+
+The sidebar can hold several documents at once. After each one's source is read,
+the link table is **merged across documents**, so links stay clickable regardless
+of which tab is active. A name that points to different targets in different
+documents is left unmarked (never guessed).
+
 ## How it works
 
 Three platform constraints decide the design:

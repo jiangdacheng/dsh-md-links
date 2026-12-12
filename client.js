@@ -407,9 +407,9 @@ window.__ModuleLoader__.load({
         for (const [label, target] of map) {
           const prev = merged.get(label);
           if (!prev) { merged.set(label, { sessionId: sessionId, target: target }); continue; }
-          // 只有「解析后的目标路径不同」才是真歧义。跨会话同名（如 quant-lab (1)
-          // 分叉会话里也开过同一份文档）不算冲突 —— 否则被引用最多的
-          // `prob-basics.md` 之类会因为一次分叉会话就永久失去链接。
+          // 只有「解析后的目标路径不同」才是真歧义。同一份文件在不同分叉会话里
+          // 都被读过不算冲突 —— 否则被多份文档共同引用的文件名，会因为一次
+          // 跨会话阅读就永久失去链接。
           if (prev.target !== target) conflicted.add(label);
         }
       }
