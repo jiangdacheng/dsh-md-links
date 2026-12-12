@@ -407,7 +407,10 @@ window.__ModuleLoader__.load({
         for (const [label, target] of map) {
           const prev = merged.get(label);
           if (!prev) { merged.set(label, { sessionId: sessionId, target: target }); continue; }
-          if (prev.target !== target || prev.sessionId !== sessionId) conflicted.add(label);
+          // 只有「解析后的目标路径不同」才是真歧义。跨会话同名（如 quant-lab (1)
+          // 分叉会话里也开过同一份文档）不算冲突 —— 否则被引用最多的
+          // `prob-basics.md` 之类会因为一次分叉会话就永久失去链接。
+          if (prev.target !== target) conflicted.add(label);
         }
       }
 
@@ -514,7 +517,13 @@ window.__ModuleLoader__.load({
           if (hit) {
             e.preventDefault();
             e.stopPropagation();
-            if (!opener(hit.sessionId, hit.target)) toast('打开失败：' + hit.target);
+            // 会话可能换过（同一目标在不同分叉会话里都读过）：优先用当前文档所在会话
+            let sessionId = hit.sessionId;
+            try {
+              const cur = currentDoc();
+              if (cur && cur.parsed && cur.parsed.sessionId) sessionId = cur.parsed.sessionId;
+            } catch (err) { /* 拿不到就用记录里的 */ }
+            if (!opener(sessionId, hit.target)) toast('打开失败：' + hit.target);
             return;
           }
         }
