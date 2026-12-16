@@ -67,6 +67,17 @@ window.__ModuleLoader__.load({
       const encoded = relPath.split('/').map(encodeURIComponent).join('/');
       return 'dsh-resource://file/session/' + sessionId + '/' + encoded;
     }
+    /** 两个 target 是否指同一个文件：绝对路径与其尾部的相对路径算同一个。 */
+    function sameTarget(a, b) {
+      if (a === b) return true;
+      const aAbs = looksAbsolute(a);
+      const bAbs = looksAbsolute(b);
+      if (aAbs === bAbs) return false;
+      const abs = (aAbs ? a : b).replace(/\\/g, '/');
+      const rel = (aAbs ? b : a).replace(/\\/g, '/');
+      return abs === rel || abs.endsWith('/' + rel);
+    }
+
     function isExternalHref(href) {
       const h = String(href || '');
       return /^[a-z][a-z0-9+.-]*:/i.test(h) || h.startsWith('#') || h.startsWith('/');
@@ -315,20 +326,21 @@ window.__ModuleLoader__.load({
     function guessAbsoluteDocPath(rec, parsed) {
       const fromParsed = parsed && parsed.relPath;
       if (looksAbsolute(fromParsed)) return fromParsed;
+      // 只信「文件名与当前文档一致」的绝对路径。不再全页扫描 [title]：0.3.0 里
+      // 页面其它元素也带绝对路径 title，会把别的文档（如 README.md）误认成当前
+      // 文档，读错源文后污染跨文档合并表。
+      const wantName = String(fromParsed || '').split('/').pop().toLowerCase();
       try {
         const bag = [rec && rec.params, rec && rec.resource && rec.resource.params, rec];
         for (const b of bag) {
           if (!b || typeof b !== 'object') continue;
           for (const k of ['absolutePath', 'path', 'file', 'absPath', 'resourcePath']) {
             const v = b[k];
-            if (typeof v === 'string' && looksAbsolute(v) && /\.(md|mdx)$/i.test(v)) return v;
+            if (typeof v !== 'string' || !looksAbsolute(v) || !/\.(md|mdx)$/i.test(v)) continue;
+            const name = String(v).split(/[\\/]/).pop().toLowerCase();
+            if (wantName && name !== wantName) continue;
+            return v;
           }
-        }
-      } catch (err) { /* 忽略 */ }
-      try {
-        for (const el of document.querySelectorAll('[title]')) {
-          const v = String(el.getAttribute('title') || '');
-          if (/\.(md|mdx)$/i.test(v) && looksAbsolute(v)) return v;
         }
       } catch (err) { /* 忽略 */ }
       return null;
@@ -410,7 +422,7 @@ window.__ModuleLoader__.load({
           // 只有「解析后的目标路径不同」才是真歧义。同一份文件在不同分叉会话里
           // 都被读过不算冲突 —— 否则被多份文档共同引用的文件名，会因为一次
           // 跨会话阅读就永久失去链接。
-          if (prev.target !== target) conflicted.add(label);
+          if (prev.target !== target && !sameTarget(prev.target, target)) conflicted.add(label);
         }
       }
 
@@ -449,9 +461,11 @@ window.__ModuleLoader__.load({
             let text = '';
             if (typeof sourceReader === 'function') {
               // read 官方要求绝对路径，但 provider 也可能按会话根解析相对路径 —— 两种都试
+              // 相对路径优先（provider 按会话根解析）；绝对路径只作后备 ——
+              // 0.3.0 里同一文档的地址时而是绝对路径、时而是相对路径，先后都会遇到。
               const tries = [];
-              if (absPath) tries.push(absPath);
               if (relPath) tries.push(relPath);
+              if (absPath && absPath !== relPath) tries.push(absPath);
               for (const candidate of tries) {
                 try {
                   const got = await sourceReader(sessionId, candidate);
@@ -798,7 +812,7 @@ window.__ModuleLoader__.load({
     exports.name = NAME;
     exports.inject = inject;
     exports.apply = apply;
-    exports.__pure = { parseAddress, resolveRelative, rewriteRelativeLinks, isExternalHref, candidatePaths, MD_NAME_RE };
+    exports.__pure = { parseAddress, resolveRelative, rewriteRelativeLinks, isExternalHref, candidatePaths, MD_NAME_RE, sameTarget };
     return module.exports;
   },
 });
